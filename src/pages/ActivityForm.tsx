@@ -255,6 +255,7 @@ const ActivityForm: React.FC = () => {
                                 <option>Ofis Toplantısı</option>
                                 <option>Tapu İşlemi</option>
                                 <option>Kapora Alındı</option>
+                                <option>Kira Kontratı</option>
                                 <option>Diğer</option>
                             </select>
                         </div>

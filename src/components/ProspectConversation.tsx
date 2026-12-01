@@ -5,7 +5,7 @@ import { Clock, Phone, X } from 'lucide-react';
 import type { ProspectCase, ProspectEvent, ProspectEventInput, ProspectOutcome, ProspectStage } from '../types';
 import type { ProspectingRepository } from '../services/prospectingService';
 import { prospectingError } from '../services/prospectingService';
-import { CLOSED_STAGES, formatProspectDate, fromIstanbulInput, normalizePhone, PROSPECT_STAGES, toIstanbulInput, safeProspectUrl, prospectSourceKind, prospectLocation } from '../utils/prospecting';
+import { CLOSED_STAGES, formatProspectDate, fromIstanbulInput, normalizePhone, PROSPECT_STAGES, toIstanbulInput, safeProspectUrl, prospectSourceKind, prospectLocation, spokeWithLabel } from '../utils/prospecting';
 import ProspectProvenance from './ProspectProvenance';
 
 interface Props {
@@ -85,7 +85,7 @@ const ProspectConversation: React.FC<Props> = ({ item, proposedStage, repository
         <h3 className="font-semibold flex items-center gap-2"><Clock size={16} /> Görüşme geçmişi</h3>
         {historyLoading ? <p className="text-sm text-slate-500">Geçmiş yükleniyor…</p> : historyError ? <p role="alert" className="text-sm text-red-600">{historyError}</p> : history.length === 0 ? <p className="text-sm text-slate-500">Henüz görüşme kaydı yok.</p> : <ol className="space-y-4">
           {history.map(entry => <li key={entry.id} className="border-l-2 border-sky-200 dark:border-sky-800 pl-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">{entry.occurred_at ? entry.date_precision === 'day' ? new Date(entry.occurred_at).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' }) : formatProspectDate(entry.occurred_at) : 'Tarihi belirtilmemiş'} · {entry.outcome === 'plan' ? 'Takip planı' : entry.outcome === 'import' ? 'Önceki kaynak kaydı' : entry.outcome === 'no_answer' ? 'Ulaşılamadı' : entry.outcome === 'do_not_contact' ? 'İletişim tercihi' : 'Görüşme'}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{entry.occurred_at ? entry.date_precision === 'day' ? new Date(entry.occurred_at).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' }) : formatProspectDate(entry.occurred_at) : 'Tarihi belirtilmemiş'} · {entry.spoke_with ? spokeWithLabel(entry) : entry.outcome === 'plan' ? 'Takip planı' : entry.outcome === 'import' ? 'Önceki kaynak kaydı' : entry.outcome === 'no_answer' ? 'Ulaşılamadı' : entry.outcome === 'do_not_contact' ? 'İletişim tercihi' : 'Görüşme'}</p>
             <p className="text-sm whitespace-pre-wrap break-words mt-1">{entry.note}</p>
             {['reached','no_answer','do_not_contact'].includes(entry.outcome) && <EntityTags type="activity" id={`PROSPECT-${entry.id}`}/>}
             <p className="text-xs text-sky-700 dark:text-sky-300 mt-1">{PROSPECT_STAGES[entry.stage]}{entry.next_action_at ? ` · ${formatProspectDate(entry.next_action_at)} — ${entry.next_action}` : ''}</p>

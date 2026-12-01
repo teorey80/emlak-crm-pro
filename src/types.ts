@@ -2,6 +2,21 @@
 export type ProspectStage = 'pool' | 'new' | 'follow_up' | 'meeting' | 'authorization' | 'other_agent' | 'snoozed' | 'won' | 'lost';
 export type ProspectOutcome = 'reached' | 'no_answer' | 'plan' | 'do_not_contact';
 
+// Notun kaynağı: malik dışındaki kişilerden gelen bilgi malikle görüşme sayılmaz.
+export type ProspectSpokeWith = 'owner' | 'management' | 'tenant' | 'agent' | 'other';
+
+export interface ProspectNoteInput {
+  request_id: string;
+  case_id: string;
+  date: string; // YYYY-MM-DD
+  spoke_with: ProspectSpokeWith;
+  spoke_with_name: string;
+  note: string;
+  stage: ProspectStage;
+  next_action: string;
+  next_action_at: string | null;
+}
+
 export interface ProspectEngagement {
   conversations: number;
   attempts: number;
@@ -85,7 +100,9 @@ export interface ProspectEvent {
   occurred_at: string | null;
   date_precision: 'day' | 'minute' | 'unknown';
   created_at: string;
-  outcome: ProspectOutcome | 'import';
+  outcome: ProspectOutcome | 'import' | 'info';
+  spoke_with?: ProspectSpokeWith | null;
+  spoke_with_name?: string;
   note: string;
   stage: ProspectStage;
   next_action: string;
@@ -355,7 +372,7 @@ export interface ShownProperty {
 
 export interface Activity {
   id: string;
-  type: 'Yer Gösterimi' | 'Gelen Arama' | 'Giden Arama' | 'Ofis Toplantısı' | 'Tapu İşlemi' | 'Kapora Alındı' | 'Diğer';
+  type: 'Yer Gösterimi' | 'Gelen Arama' | 'Giden Arama' | 'Ofis Toplantısı' | 'Tapu İşlemi' | 'Kapora Alındı' | 'Kira Kontratı' | 'Diğer';
   customerId: string;
   customerName: string;
   site_id?: string | null;

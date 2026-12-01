@@ -1,4 +1,4 @@
-import type { ProspectCase, ProspectEngagement, ProspectEvent, ProspectImportBatch, ProspectImportRow, ProspectStage } from '../types';
+import type { Activity, ProspectSpokeWith, ProspectCase, ProspectEngagement, ProspectEvent, ProspectImportBatch, ProspectImportRow, ProspectStage } from '../types';
 
 export type ProspectEngagementEvent = Pick<ProspectEvent, 'case_id' | 'outcome' | 'occurred_at'>;
 export const CALL_OUTCOMES = ['reached', 'no_answer', 'do_not_contact'] as const;
@@ -200,3 +200,93 @@ export function safeProspectUrl(value: string): boolean {
 }
 
 export const prospectLocation = (item: ProspectCase) => [item.site_name, [item.block && `${item.block} blok`, item.unit && `Daire ${item.unit}`].filter(Boolean).join(' · ')].filter(Boolean).join(' · ');
+
+// --- Daire Defteri ---
+export const SPOKE_WITH_LABELS: Record<ProspectSpokeWith, string> = { owner: 'Malik', management: 'Yönetim', tenant: 'Kiracı', agent: 'Başka emlakçı', other: 'Diğer' };
+export const spokeWithLabel = (entry: { spoke_with?: ProspectSpokeWith | null; spoke_with_name?: string | null }) => {
+  const role = entry.spoke_with ? SPOKE_WITH_LABELS[entry.spoke_with] : '';
+  const name = (entry.spoke_with_name || '').trim();
+  return name && role ? `${name} (${role})` : name || role;
+};
+
+export type LedgerActivity = Pick<Activity, 'id' | 'type' | 'customerId' | 'customerName' | 'propertyTitle' | 'date' | 'description' | 'status'> & { phone: string };
+export interface LedgerEntry {
+  id: string;
+  date: string; // YYYY-MM-DD; bilinmiyorsa boş
+  sort: string;
+  who: string;
+  kind: string;
+  note: string;
+  next?: string;
+  contact: boolean; // gerçek temas/bilgi (plan değil)
+  activityId?: string;
+}
+
+// "I2 d.41", "H3 blok daire 05", "G4-D:19" gibi yazımlar
+export function unitMentions(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(/(?<![\p{L}\d])([\p{L}]\d{0,2})[ ,./-]*(?:blok)?[ ,./-]*(?:daire|no|d)[ .:]*0*(\d{1,3})(?!\d)/giu)) {
+    found.add(unitKey(match[1], match[2]));
+  }
+  return [...found];
+}
+export const unitKey = (block: string, unit: string) => `${normalizeSearch(block.trim())}|${unit.trim().replace(/^0+(?=\d)/, '')}`;
+
+export function ledgerEntries(records: ProspectCase[], activities: LedgerActivity[]): Map<string, LedgerEntry[]> {
+  const result = new Map<string, LedgerEntry[]>();
+  const byPhone = new Map<string, ProspectCase[]>();
+  const byUnit = new Map<string, ProspectCase[]>();
+  const push = <K,>(map: Map<K, ProspectCase[]>, key: K, item: ProspectCase) => map.set(key, [...(map.get(key) || []), item]);
+  for (const item of records) {
+    const phone = normalizePhone(item.contact.phone);
+    if (phone.length === 10) push(byPhone, phone, item);
+    if (item.block.trim() && item.unit.trim()) push(byUnit, unitKey(item.block, item.unit), item);
+    result.set(item.id, (item.history || []).map(event => ({
+      id: event.id,
+      date: event.occurred_at ? istanbulDate(event.occurred_at) : '',
+      sort: `${event.occurred_at ? istanbulDate(event.occurred_at) : ''}|${event.created_at}`,
+      who: event.spoke_with ? spokeWithLabel({ spoke_with: event.spoke_with, spoke_with_name: event.spoke_with_name || (event.spoke_with === 'owner' ? item.contact.name : '') }) : event.outcome === 'plan' ? '' : `${item.contact.name} (Malik)`,
+      kind: event.outcome === 'plan' ? 'Takip planı' : event.outcome === 'import' ? 'Eski liste kaydı' : event.outcome === 'no_answer' ? 'Ulaşılamadı' : event.outcome === 'do_not_contact' ? 'İletişim tercihi' : event.outcome === 'info' ? 'Bilgi' : 'Görüşme',
+      note: event.note,
+      next: event.next_action_at ? `${formatProspectDate(event.next_action_at)} — ${event.next_action}` : undefined,
+      contact: event.outcome !== 'plan',
+    })));
+  }
+  for (const activity of activities) {
+    const matched = new Map<string, ProspectCase>();
+    for (const item of byPhone.get(normalizePhone(activity.phone)) || []) matched.set(item.id, item);
+    const mentions = unitMentions(`${activity.customerName || ''}\n${activity.description || ''}`);
+    // Metinde açık daire varsa, aynı kişinin diğer dairelerine yazma.
+    if (mentions.length) {
+      const named = mentions.flatMap(key => byUnit.get(key) || []);
+      const text = normalizeSearch(`${activity.customerName || ''} ${activity.description || ''} ${activity.propertyTitle || ''}`);
+      const sites = new Set(named.map(item => item.site_name));
+      // Aynı blok/daire birden çok sitede varsa yalnız metinde adı geçen siteye yaz.
+      const safe = sites.size <= 1 ? named : named.filter(item => text.includes(normalizeSearch(item.site_name)));
+      if (safe.length) { matched.clear(); for (const item of safe) matched.set(item.id, item); }
+    }
+    for (const item of matched.values()) result.get(item.id)!.push({
+      id: `activity-${activity.id}`, activityId: activity.id, date: activity.date || '', sort: `${activity.date || ''}|`,
+      who: activity.customerName || '', kind: activity.type, note: activity.description || '', contact: true,
+    });
+  }
+  for (const item of records) {
+    const entries = result.get(item.id)!;
+    // Kartta duran ama geçmişte karşılığı olmayan not kaybolmasın.
+    const day = item.last_contact_at ? istanbulDate(item.last_contact_at) : '';
+    if (item.last_note.trim() && !entries.some(entry => entry.note.trim() === item.last_note.trim()) && !entries.some(entry => day && entry.date === day)) {
+      entries.push({ id: `note-${item.id}`, date: day, sort: `${day}|`, who: `${item.contact.name} (Malik)`, kind: 'Kart notu', note: item.last_note, contact: true });
+    }
+    entries.sort((a, b) => b.sort.localeCompare(a.sort));
+  }
+  return result;
+}
+
+export const compareUnits = (a: ProspectCase, b: ProspectCase) =>
+  a.block.localeCompare(b.block, 'tr', { numeric: true }) || a.unit.localeCompare(b.unit, 'tr', { numeric: true }) || a.contact.name.localeCompare(b.contact.name, 'tr');
+
+// Excel'in Türkçe kurulumu noktalı virgül bekler; formül gibi başlayan hücreler etkisizleştirilir.
+export const toCsv = (rows: string[][]) => '\uFEFF' + rows.map(row => row.map(cell => {
+  const safe = /^[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell;
+  return `"${safe.replace(/"/g, '""')}"`;
+}).join(';')).join('\r\n');

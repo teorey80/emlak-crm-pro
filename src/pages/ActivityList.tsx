@@ -115,7 +115,7 @@ const ActivityList: React.FC = () => {
                         <option>Yer Gösterimi</option>
                         <option>Gelen Arama</option>
                         <option>Giden Arama</option>
-                        <option>Ofis Toplantısı</option><option>Tapu İşlemi</option><option>Kapora Alındı</option><option>Diğer</option>
+                        <option>Ofis Toplantısı</option><option>Tapu İşlemi</option><option>Kapora Alındı</option><option>Kira Kontratı</option><option>Diğer</option>
                     </select>
                 </div>
             </div>

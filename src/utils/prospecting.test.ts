@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attachProspectHistory, prospectCalls, attachEngagement, prospectEngagementStatus, prospectSourceName, followUpState, fromIstanbulInput, matchesProspect, normalizePhone, normalizeSearch, parseDelimited, parseProspectImport, toIstanbulInput, validateImport } from './prospecting.ts';
+import { ledgerEntries, toCsv, unitMentions, attachProspectHistory, prospectCalls, attachEngagement, prospectEngagementStatus, prospectSourceName, followUpState, fromIstanbulInput, matchesProspect, normalizePhone, normalizeSearch, parseDelimited, parseProspectImport, toIstanbulInput, validateImport } from './prospecting.ts';
 import type { ProspectCase, ProspectImportRow, ProspectEvent } from '../types.ts';
 
 const row = (source_key = 'sheet:1'): ProspectImportRow => ({ source_key, source_url: '', name: 'Örnek Malik', phone: '0532 000 00 00', site_name: 'Örnek Site', block: 'A', unit: '03', stage: 'new', do_not_contact: false, transaction_type: 'Belirsiz', priority: 'Normal', source_note: '', source_metadata: {}, data_warning: '', next_action: '', next_action_at: null, events: [] });
@@ -126,4 +126,27 @@ test('Completed call history survives tomorrow follow-ups, closed stages and Ist
   assert.equal(prospectCalls(records.map(row => ({ ...row, stage: 'lost', contact: { ...row.contact, do_not_contact: true } })), '2026-09-18').length, 2);
   assert.equal(prospectCalls(records, '2026-09-19').length, 0);
   assert.equal(prospectCalls(records).length, 2);
+});
+
+test('Unit mentions are read from free text, without false positives', () => {
+  assert.deepEqual(unitMentions('Nef Çamlıtepe I2 D.41 ve H3 blok daire 05; G4 d.19'), ['i2|41', 'h3|5', 'g4|19']);
+  assert.deepEqual(unitMentions('3+1 daire 85 m2, G3 de oturuyor, 05.01.2026'), []);
+});
+test('Ledger joins notes and activities to the right unit', () => {
+  const flat = (id: string, block: string, unit: string, phone: string): ProspectCase => ({ ...item('pool', null), id, block, unit, contact: { id, name: `Malik ${id}`, phone, do_not_contact: false } });
+  const note: ProspectEvent = { id: 'e', case_id: 'a', occurred_at: '2026-11-30T09:00:00Z', date_precision: 'day', created_at: '2026-12-01T09:00:00Z', outcome: 'info', spoke_with: 'management', spoke_with_name: 'Kader Hanım', note: 'Kiracı çıkıyor', stage: 'other_agent', next_action: '', next_action_at: null };
+  const records = attachProspectHistory([flat('a', 'I2', '41', '5320000001'), flat('b', 'I2', '05', '5320000002'), flat('c', 'T1', '02', '5320000002')], [note]);
+  const base = { type: 'Gelen Arama' as const, customerId: 'x', status: 'Olumlu' as const };
+  const ledger = ledgerEntries(records, [
+    { ...base, id: '1', customerName: 'Ali', date: '2026-05-01', description: 'Genel görüşme', phone: '0532 000 00 02' },
+    { ...base, id: '2', customerName: 'Ali', date: '2026-06-01', description: 'I2 d.5 için aradı', phone: '0532 000 00 02' },
+  ]);
+  assert.equal(ledger.get('a')![0].who, 'Kader Hanım (Yönetim)');
+  assert.equal(prospectEngagementStatus(records[0]), 'untouched');
+  assert.equal(prospectCalls(records).length, 0);
+  assert.deepEqual(ledger.get('b')!.map(entry => entry.activityId), ['2', '1']);
+  assert.deepEqual(ledger.get('c')!.map(entry => entry.activityId), ['1']);
+});
+test('CSV export is Excel friendly and neutralizes formulas', () => {
+  assert.equal(toCsv([['Not', '=1+1'], ['a"b', '05']]), '\uFEFF"Not";"\'=1+1"\r\n"a""b";"05"');
 });

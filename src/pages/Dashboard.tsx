@@ -95,7 +95,8 @@ const Dashboard: React.FC = () => {
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 5);
     const today = myActivities
-      .filter(a => a.date === todayStr)
+      // Yalnız yapılacaklar: bitenler "Bugün Yaptıklarım" bölümünde görünür
+      .filter(a => a.date === todayStr && a.status === 'Planlandı')
       .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
     const upcoming = myActivities
       .filter(a => a.status === 'Planlandı' && a.date > todayStr)
@@ -275,9 +276,7 @@ const Dashboard: React.FC = () => {
       </div>
       {variant === 'overdue'
         ? <span className="text-[11px] font-semibold text-red-600 dark:text-red-400 shrink-0">Sonucu gir</span>
-        : a.status !== 'Planlandı'
-          ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-          : <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />}
+        : <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />}
     </button>
   );
 

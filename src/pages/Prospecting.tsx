@@ -1,7 +1,7 @@
 import EntityTags from '../components/EntityTags';
 import { useSearchParams } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, CalendarCheck, Columns3, Database, Phone, RefreshCw, Search, Upload } from 'lucide-react';
+import { AlertCircle, ArrowRight, BookOpen, CalendarCheck, Columns3, Database, Phone, RefreshCw, Search, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useData } from '../context/DataContext';
 import type { ProspectCase, ProspectStage } from '../types';
@@ -10,9 +10,10 @@ import { ACTIVE_STAGES, CLOSED_STAGES, followUpState, formatProspectDate, istanb
 import ProspectConversation from '../components/ProspectConversation';
 import ProspectImport from '../components/ProspectImport';
 import ProspectStart from '../components/ProspectStart';
+import UnitLedger from '../components/UnitLedger';
 import ProspectProvenance from '../components/ProspectProvenance';
 
-type View = 'today' | 'history' | 'all' | 'board' | 'pool' | 'archive';
+type View = 'ledger' | 'today' | 'history' | 'all' | 'board' | 'pool' | 'archive';
 type DueFilter = 'all' | 'overdue' | 'today' | 'undated' | 'planned';
 const dueLabels = { blocked: 'Aranmasın', closed: 'Tamamlandı', pool: 'Henüz başlanmadı', undated: 'Tarih belirle', overdue: 'Gecikti', today: 'Bugün', planned: 'Planlı' };
 
@@ -36,20 +37,20 @@ const ProspectCalls: React.FC<{ entries: ReturnType<typeof prospectCalls>; onOpe
   <p className="text-xs text-slate-500 mt-2">{item.contact.do_not_contact ? 'Arama dışı' : item.next_action_at ? `Sıradaki takip: ${formatProspectDate(item.next_action_at)} · ${item.next_action}` : `Güncel durum: ${PROSPECT_STAGES[item.stage]}`}</p>
 <EntityTags type="activity" id={`PROSPECT-${event.id}`}/></div>)}</div> : <p className="text-sm text-slate-500 py-3">Bu tarih ve filtrelerde yapılmış arama yok.</p>;
 
-export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository; preview?: boolean; activityId?: string; caseId?: string; onActivityDone?: () => void; onDataChanged?: () => Promise<void> }> = ({ repository, preview = false, activityId, caseId, onActivityDone, onDataChanged }) => {
+export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository; preview?: boolean; activityId?: string; caseId?: string; ledger?: boolean; onActivityDone?: () => void; onDataChanged?: () => Promise<void> }> = ({ repository, preview = false, activityId, caseId, ledger = false, onActivityDone, onDataChanged }) => {
   const [creating, setCreating] = useState(false);
   const [sourceFilter, setSourceFilter] = useState('all');
   const [records, setRecords] = useState<ProspectCase[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [view, setView] = useState<View>('today');
+  const [view, setView] = useState<View>(ledger ? 'ledger' : 'today');
   const [dueFilter, setDueFilter] = useState<DueFilter>('today');
   const [search, setSearch] = useState('');
   const [site, setSite] = useState('');
   const [engagementFilter, setEngagementFilter] = useState('all');
-  const [selectedId, setSelectedId] = useState<string | null>(caseId || null);
+  const [selectedId, setSelectedId] = useState<string | null>(ledger ? null : caseId || null);
   const [historyDay, setHistoryDay] = useState(istanbulDate());
-  useEffect(() => { if (caseId) setSelectedId(caseId); }, [caseId]);
+  useEffect(() => { if (caseId && !ledger) setSelectedId(caseId); }, [caseId, ledger]);
   const [proposedStage, setProposedStage] = useState<ProspectStage | undefined>();
   const [importing, setImporting] = useState(false);
   const [today, setToday] = useState(istanbulDate());
@@ -71,6 +72,7 @@ export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository;
     window.addEventListener('focus', update);
     return () => { window.clearInterval(timer); window.removeEventListener('focus', update); };
   }, []);
+  const isLedger = view === 'ledger' && !search;
   const selected = records.find(r => r.id === selectedId);
   const sites = useMemo(() => [...new Set<string>(records.map((r: ProspectCase) => r.site_name))].sort((a, b) => a.localeCompare(b, 'tr')), [records]);
   const existingKeys = useMemo(() => new Set(records.map(r => r.source_key)), [records]);
@@ -97,7 +99,7 @@ export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository;
   const open = (item: ProspectCase, stage?: ProspectStage) => { setSelectedId(item.id); setProposedStage(stage); };
   const onSaved = async (next: boolean) => {
     // Close only after the write succeeded; a failed readback must not encourage a duplicate write.
-    const queue = filtered.filter(r => !r.contact.do_not_contact && !CLOSED_STAGES.includes(r.stage)).map(r => r.id);
+    const queue = (isLedger ? [] : filtered).filter(r => !r.contact.do_not_contact && !CLOSED_STAGES.includes(r.stage)).map(r => r.id);
     const currentIndex = queue.indexOf(selectedId || '');
     setSelectedId(null); setProposedStage(undefined);
     toast.success('Görüşme ve takip kaydedildi.');
@@ -118,16 +120,21 @@ export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository;
     {importing && <ProspectImport repository={repository} existingKeys={existingKeys} onClose={() => setImporting(false)} onDone={async () => { await reload(); }} />}
     <div className="flex flex-wrap gap-2 items-center">
       <nav className="flex flex-wrap gap-1" aria-label="Takip görünümü">{([
-        ['today', 'Bugün', CalendarCheck], ['history', 'Arama geçmişi', Phone], ['all', 'Tüm kayıtlar', Search], ['board', 'Kanban', Columns3], ['pool', 'Veri havuzu', Database], ['archive', 'Bekleyen / kapanan', ClockIcon],
+        ['today', 'Bugün', CalendarCheck], ['ledger', 'Daire Defteri', BookOpen], ['history', 'Arama geçmişi', Phone], ['all', 'Tüm kayıtlar', Search], ['board', 'Kanban', Columns3], ['pool', 'Veri havuzu', Database], ['archive', 'Bekleyen / kapanan', ClockIcon],
       ] as const).map(([key, label, Icon]) => <button key={key} onClick={() => { setView(key); setSearch(''); }} aria-pressed={view === key && !search} className={`flex items-center gap-2 px-3 py-2.5 text-sm rounded-lg ${view === key && !search ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}><Icon size={16} />{label}</button>)}</nav>
-      <div className="relative flex-1 min-w-[220px]"><Search size={17} className="absolute left-3 top-3 text-slate-400" /><input aria-label="Tüm kayıtlarda ara" placeholder="İsim, telefon, site, blok, daire veya not…" value={search} onChange={e => setSearch(e.target.value)} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-10 pr-3 py-2.5 text-sm" /></div>
+      {!isLedger && <><div className="relative flex-1 min-w-[220px]"><Search size={17} className="absolute left-3 top-3 text-slate-400" /><input aria-label="Tüm kayıtlarda ara" placeholder="İsim, telefon, site, blok, daire veya not…" value={search} onChange={e => setSearch(e.target.value)} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-10 pr-3 py-2.5 text-sm" /></div>
       {sites.length > 1 && <select aria-label="Site filtresi" value={site} onChange={e => setSite(e.target.value)} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm"><option value="">Tüm siteler</option>{sites.map(name => <option key={name}>{name}</option>)}</select>}
       <select aria-label="Kayıt kaynağı filtresi" value={sourceFilter} onChange={e => setSourceFilter(e.target.value)} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm"><option value="all">Tüm kaynaklar</option><option value="list">Liste datası</option><option value="fsbo">FSBO</option><option value="manual">Manuel / diğer</option></select>
-      <select aria-label="Görüşme durumu filtresi" value={engagementFilter} onChange={e => setEngagementFilter(e.target.value)} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm"><option value="all">Tüm görüşme durumları</option><option value="no_crm_contact">CRM’de görüşme kaydı olmayanlar</option><option value="reached">CRM’de görüşülenler</option><option value="unanswered">Arandı, ulaşılamadı</option><option value="imported">Eski liste / aktivite kaydı olanlar</option></select>
+      <select aria-label="Görüşme durumu filtresi" value={engagementFilter} onChange={e => setEngagementFilter(e.target.value)} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm"><option value="all">Tüm görüşme durumları</option><option value="no_crm_contact">CRM’de görüşme kaydı olmayanlar</option><option value="reached">CRM’de görüşülenler</option><option value="unanswered">Arandı, ulaşılamadı</option><option value="imported">Eski liste / aktivite kaydı olanlar</option></select></>}
     </div>
-    {(site || sourceFilter !== 'all' || engagementFilter !== 'all') && <button type="button" onClick={() => { setSite(''); setSourceFilter('all'); setEngagementFilter('all'); }} className="text-sm text-sky-700 dark:text-sky-300 underline">Filtreleri temizle · Tüm siteler ve kaynaklar</button>}
+    {!isLedger && (site || sourceFilter !== 'all' || engagementFilter !== 'all') && <button type="button" onClick={() => { setSite(''); setSourceFilter('all'); setEngagementFilter('all'); }} className="text-sm text-sky-700 dark:text-sky-300 underline">Filtreleri temizle · Tüm siteler ve kaynaklar</button>}
     {error && <div role="alert" className="p-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-200"><p className="font-medium">Liste yüklenemedi</p><p className="text-sm mt-1">{error}</p></div>}
-    {loading ? <p role="status" className="py-12 text-center text-slate-500">Kayıtlar yükleniyor…</p> : !error && <>
+    {isLedger && !error && records.length > 0 && <UnitLedger records={records} repository={repository} today={today} initialCaseId={ledger ? caseId : undefined} onOpenCard={item => open(item)} onSaved={async () => {
+      toast.success('Not daire geçmişine eklendi.');
+      void onDataChanged?.().catch(() => {});
+      try { await reload(); } catch { toast.error('Not kaydedildi; liste yenilenemedi. Yenile düğmesini kullanın.'); }
+    }} />}
+    {isLedger && (records.length > 0 || loading) ? !records.length && <p role="status" className="py-12 text-center text-slate-500">Kayıtlar yükleniyor…</p> : loading ? <p role="status" className="py-12 text-center text-slate-500">Kayıtlar yükleniyor…</p> : !error && <>
       {view === 'today' && !search && <>
         <section aria-label="Bugün yapılan aramalar" className="rounded-xl border border-sky-200 dark:border-sky-800 p-4 space-y-3">
           <h2 className="font-semibold">Bugün yapılan aramalar · {todayCalls.length}</h2>
@@ -167,5 +174,5 @@ const ClockIcon = ArrowRight;
 export default function Prospecting() {
   const { session, refetchData } = useData();
   const [params, setParams] = useSearchParams();
-  return <ProspectingWorkspace key={session?.user.id} repository={prospectingRepository} onDataChanged={refetchData} caseId={params.get('case') || undefined} activityId={params.get('activity') || undefined} onActivityDone={() => setParams({}, { replace: true })} />;
+  return <ProspectingWorkspace key={session?.user.id} repository={prospectingRepository} onDataChanged={refetchData} caseId={params.get('case') || undefined} ledger={params.get('view') === 'ledger'} activityId={params.get('activity') || undefined} onActivityDone={() => setParams({}, { replace: true })} />;
 }

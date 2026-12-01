@@ -985,19 +985,36 @@ const PropertyDetail: React.FC = () => {
 
                             // Aktivite hatası kapanış kaydını başarısız göstermemeli.
                             try {
-                                await addActivity({
-                                    id: `rental-activity-${Date.now()}`,
-                                    type: 'Diğer',
-                                    customerId: sale.buyerId || '',
-                                    customerName: sale.buyerName || 'Kiracı',
+                                // Kapanış, kira başlangıcına değil yapıldığı güne; hem kiracıya hem mal sahibine yazılır.
+                                const now = new Date();
+                                const ownerId = property.ownerId || property.customer_id || '';
+                                const ownerName = customers.find(c => c.id === ownerId)?.name || property.ownerName || '';
+                                const start = new Date(`${sale.saleDate}T12:00:00`).toLocaleDateString('tr-TR');
+                                const terms = `Aylık kira: ${sale.monthlyRent?.toLocaleString('tr-TR')} ₺, Süre: ${sale.leaseDuration} ay. Kira başlangıcı: ${start}`;
+                                const closing = {
+                                    type: 'Kira Kontratı' as const,
                                     propertyId: property.id,
                                     propertyTitle: property.title,
-                                    date: sale.saleDate,
-                                    description: `Kiralama tamamlandı. Aylık kira: ${sale.monthlyRent?.toLocaleString('tr-TR')} ₺, Süre: ${sale.leaseDuration} ay`,
-                                    status: 'Tamamlandı'
+                                    date: now.toLocaleDateString('sv-SE'),
+                                    time: now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+                                    status: 'Tamamlandı' as const,
+                                };
+                                const closingId = `rental-activity-${now.getTime()}`;
+                                await addActivity({
+                                    ...closing, id: closingId,
+                                    customerId: sale.buyerId || '',
+                                    customerName: sale.buyerName || 'Kiracı',
+                                    description: `Kiralama kapandı, kontrat yapıldı. ${terms}${ownerName ? `. Mal sahibi: ${ownerName}` : ''}`,
+                                });
+                                if (ownerId) await addActivity({
+                                    ...closing, id: `${closingId}-owner`,
+                                    customerId: ownerId,
+                                    customerName: ownerName || 'Mal sahibi',
+                                    description: `Dairesi kiralandı, kontrat yapıldı. Kiracı: ${sale.buyerName || '—'}. ${terms}`,
                                 });
                             } catch (activityError) {
                                 console.warn('Kiralama aktivitesi kaydedilemedi:', activityError);
+                                toast.error('Kiralama kaydedildi ama aktivite müşteri kartına yazılamadı.');
                             }
 
                             setShowRentalForm(false);

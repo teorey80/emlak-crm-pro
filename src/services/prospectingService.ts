@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient';
-import type { ProspectCase, ProspectEvent, ProspectEventInput, ProspectImportRow, ProspectStartInput, ProspectActivitySource } from '../types';
-import { attachProspectHistory } from '../utils/prospecting';
+import type { Activity, ProspectNoteInput, ProspectCase, ProspectEvent, ProspectEventInput, ProspectImportRow, ProspectStartInput, ProspectActivitySource } from '../types';
+import { attachProspectHistory, type LedgerActivity } from '../utils/prospecting';
 
 export interface ProspectingRepository {
   start?: (input: ProspectStartInput) => Promise<string>;
@@ -8,6 +8,8 @@ export interface ProspectingRepository {
   list: () => Promise<ProspectCase[]>;
   history: (id: string) => Promise<ProspectEvent[]>;
   record: (input: ProspectEventInput) => Promise<void>;
+  addNote?: (input: ProspectNoteInput) => Promise<void>;
+  activities?: () => Promise<LedgerActivity[]>;
   importRows: (rows: ProspectImportRow[]) => Promise<{ added: number; skipped: number }>;
 }
 
@@ -92,6 +94,32 @@ export const prospectingRepository: ProspectingRepository = {
     const { error } = await supabase.rpc('prospecting_record_event', { p_input: input });
     if (error) throw error;
     window.dispatchEvent(new Event('crm-tags-changed'));
+  },
+  async addNote(input) {
+    const { error } = await supabase.rpc('prospecting_add_note', { p_input: input });
+    if (error) throw error;
+    window.dispatchEvent(new Event('crm-tags-changed'));
+  },
+  async activities() {
+    // Portföy Takibi dışında girilen aktiviteler; daireyle telefon veya metin üzerinden eşleşir.
+    const { data: auth } = await supabase.auth.getSession();
+    const uid = auth.session?.user.id;
+    if (!uid) return [];
+    const readAll = async <T,>(page: (from: number) => PromiseLike<{ data: T[] | null; error: unknown }>) => {
+      const rows: T[] = [];
+      while (true) {
+        const { data, error } = await page(rows.length);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if ((data || []).length < 500) return rows;
+      }
+    };
+    const [activities, customers] = await Promise.all([
+      readAll<Pick<Activity, 'id' | 'type' | 'customerId' | 'customerName' | 'propertyTitle' | 'date' | 'description' | 'status'>>(from => supabase.from('activities').select('id,type,customerId,customerName,propertyTitle,date,description,status').eq('user_id', uid).is('prospecting_event_id', null).neq('status', 'Planlandı').order('id').range(from, from + 499)),
+      readAll<{ id: string; phone: string | null }>(from => supabase.from('customers').select('id,phone').eq('user_id', uid).order('id').range(from, from + 499)),
+    ]);
+    const phones = new Map(customers.map(customer => [customer.id, customer.phone || '']));
+    return activities.map(activity => ({ ...activity, phone: phones.get(activity.customerId) || '' }));
   },
   async importRows(rows) {
     const { data, error } = await supabase.rpc('prospecting_import', { p_rows: rows });

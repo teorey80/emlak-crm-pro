@@ -1,19 +1,31 @@
 import { useCrmRecord } from '../utils/useCrmRecord';
 import EntityTags from '../components/EntityTags';
 import ActivityListingLink from '../components/ActivityListingLink';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, Briefcase, Building2, Calendar, CheckCircle, Clock, Dog, Edit, Home, Info, Mail, MapPin, MessageSquare, MoreHorizontal, Phone, PlusCircle, Trash2, User, XCircle } from 'lucide-react';
+import { ArrowLeft, Briefcase, Building2, Calendar, CheckCircle, Clock, Dog, Edit, FileSignature, Home, Info, Mail, MapPin, MessageSquare, MoreHorizontal, Phone, PlusCircle, Trash2, User, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { syncCalendarActivity } from '../services/googleWorkspaceService';
 import DocumentManager from '../components/DocumentManager';
+import { supabase } from '../services/supabaseClient';
+import type { Activity } from '../types';
 import { useData } from '../context/DataContext';
 import { isInternationalPhone, toWhatsAppNumber } from '../utils/validation';
 
 const CustomerDetail: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
-    const { customers, properties, activities, requests, deleteCustomer } = useData();
+    const { customers, properties, activities: loadedActivities, requests, deleteCustomer, session } = useData();
+    // Bağlamda yalnız son 50 aktivite var; kartta müşterinin bütün geçmişi görünsün.
+    const [history, setHistory] = useState<{ id?: string; rows: Activity[]; error?: boolean }>({ rows: [] });
+    useEffect(() => {
+        if (!id || !session?.user.id) return;
+        let cancelled = false;
+        supabase.from('activities').select('*').eq('customerId', id).order('date', { ascending: false }).limit(1000)
+            .then(({ data, error }) => { if (!cancelled) setHistory({ id, rows: (data || []) as Activity[], error: !!error }); });
+        return () => { cancelled = true; };
+    }, [id, session?.user.id, loadedActivities]);
+    const activities = history.id === id && !history.error ? history.rows : loadedActivities;
     const { record: customer, loading: recordLoading, error: recordError } = useCrmRecord('customers', id, customers);
 
     if (recordLoading || recordError) return <p role="status" className="p-8">{recordError || 'Kayıt yükleniyor…'}</p>;
@@ -44,6 +56,8 @@ const CustomerDetail: React.FC = () => {
             case 'E-posta': return <Mail className="w-4 h-4" />;
             case 'Yer Gösterimi': return <MapPin className="w-4 h-4" />;
             case 'Ofis Toplantısı': return <Briefcase className="w-4 h-4" />;
+            case 'Gelen Arama': case 'Giden Arama': return <Phone className="w-4 h-4" />;
+            case 'Kira Kontratı': case 'Tapu İşlemi': return <FileSignature className="w-4 h-4" />;
             default: return <MessageSquare className="w-4 h-4" />;
         }
     };

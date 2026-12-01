@@ -55,6 +55,15 @@ function createPreviewRepository(): ProspectingRepository {
       events.push({ id: crypto.randomUUID(), case_id: item.id, occurred_at: input.occurred_at, date_precision: 'minute', created_at: new Date().toISOString(), outcome: input.outcome, note: input.note, stage, next_action: item.next_action, next_action_at: item.next_action_at });
       done.add(input.request_id);
     },
+    async addNote(input) {
+      if (done.has(input.request_id)) return;
+      const item = rows.find(row => row.id === input.case_id);
+      if (!item) throw new Error('Daire kaydı bulunamadı');
+      Object.assign(item, { stage: input.stage, last_note: input.note, version: item.version + 1 });
+      if (input.next_action_at) Object.assign(item, { next_action: input.next_action, next_action_at: input.next_action_at });
+      events.push({ id: crypto.randomUUID(), case_id: item.id, occurred_at: `${input.date}T09:00:00Z`, date_precision: 'day', created_at: new Date().toISOString(), outcome: input.spoke_with === 'owner' ? 'reached' : 'info', spoke_with: input.spoke_with, spoke_with_name: input.spoke_with_name, note: input.note, stage: input.stage, next_action: input.next_action, next_action_at: input.next_action_at });
+      done.add(input.request_id);
+    },
     async importRows(imported) {
       let added = 0; let skipped = 0;
       for (const source of imported) {
