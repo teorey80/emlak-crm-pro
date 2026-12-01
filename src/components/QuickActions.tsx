@@ -4,7 +4,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Phone, MessageCircle, X, Check, User, Clock, FileText, PhoneIncoming, PhoneOutgoing, Building2, Calendar, ClipboardList, Info } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useTheme } from '../context/ThemeContext';
-import { Customer, Activity, Property } from '../types';
+import { Customer, Activity, Property, UnitSelection } from '../types';
+import UnitPicker from './UnitPicker';
+import { linkSelectedOwner } from '../services/prospectingService';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 
@@ -118,6 +120,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({ isOpen, onClose 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerType, setNewCustomerType] = useState<CustomerType | ''>('');
+  const [unitSelection, setUnitSelection] = useState<UnitSelection | null>(null);
 
   const phoneInputRef = useRef<HTMLInputElement>(null);
 
@@ -149,6 +152,7 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({ isOpen, onClose 
       setShowPropertySearch(false);
       setNewCustomerName('');
       setNewCustomerType('');
+      setUnitSelection(null);
       setCallDate(new Date().toISOString().split('T')[0]);
     }
   }, [isOpen]);
@@ -269,6 +273,8 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({ isOpen, onClose 
         customerName: customerName!,
         propertyId: selectedProperty?.id,
         propertyTitle: selectedProperty?.title,
+        unit_case_id: unitSelection?.caseId || null,
+        unit_role: unitSelection?.role || null,
         site_id: selectedProperty ? null : listingSiteId,
         rooms: selectedProperty ? null : listingRooms || null,
         transaction_type: selectedProperty ? null : listingTransactionType || null,
@@ -281,6 +287,8 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({ isOpen, onClose 
       };
 
       await addActivity(activity as Activity);
+      try { await linkSelectedOwner(unitSelection, customerId!); }
+      catch (linkError) { console.error('Malik bağı kurulamadı:', linkError); toast.error('Kayıt yapıldı ama müşteri daireye malik olarak bağlanamadı.'); }
 
       // If appointment selected, offer to create activity
       if (actionType === 'appointment') {
@@ -293,6 +301,8 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({ isOpen, onClose 
               customerName,
               propertyId: selectedProperty?.id,
               propertyTitle: selectedProperty?.title,
+              unit_case_id: unitSelection?.caseId,
+              unit_role: unitSelection?.role,
               type: 'Yer Gösterimi'
             }
           });
@@ -433,6 +443,8 @@ export const QuickCallModal: React.FC<QuickCallModalProps> = ({ isOpen, onClose 
               </div>
             )}
           </div>
+
+          <UnitPicker value={unitSelection} onChange={setUnitSelection} note={note} customer={matchedCustomer || { name: newCustomerName, phone, customerType: newCustomerType }} />
 
           {/* Property Selection */}
           <div className="relative">
@@ -658,6 +670,7 @@ export const QuickMessageModal: React.FC<QuickMessageModalProps> = ({ isOpen, on
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerType, setNewCustomerType] = useState<CustomerType | ''>('');
+  const [unitSelection, setUnitSelection] = useState<UnitSelection | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Focus input when modal opens
@@ -688,6 +701,7 @@ export const QuickMessageModal: React.FC<QuickMessageModalProps> = ({ isOpen, on
       setShowPropertySearch(false);
       setNewCustomerName('');
       setNewCustomerType('');
+      setUnitSelection(null);
     }
   }, [isOpen]);
 
@@ -788,6 +802,8 @@ export const QuickMessageModal: React.FC<QuickMessageModalProps> = ({ isOpen, on
         customerName: customerName!,
         propertyId: selectedProperty?.id,
         propertyTitle: selectedProperty?.title,
+        unit_case_id: unitSelection?.caseId || null,
+        unit_role: unitSelection?.role || null,
         site_id: topic === 'İlan / portföy paylaşımı' && !selectedProperty ? listingSiteId : null,
         rooms: topic === 'İlan / portföy paylaşımı' && !selectedProperty ? listingRooms || null : null,
         transaction_type: topic === 'İlan / portföy paylaşımı' && !selectedProperty ? listingTransactionType || null : null,
@@ -800,6 +816,8 @@ export const QuickMessageModal: React.FC<QuickMessageModalProps> = ({ isOpen, on
       };
 
       await addActivity(activity as Activity);
+      try { await linkSelectedOwner(unitSelection, customerId!); }
+      catch (linkError) { console.error('Malik bağı kurulamadı:', linkError); toast.error('Kayıt yapıldı ama müşteri daireye malik olarak bağlanamadı.'); }
       toast.success('Mesaj kaydı eklendi');
       onClose();
     } catch (error: any) {
@@ -916,6 +934,8 @@ export const QuickMessageModal: React.FC<QuickMessageModalProps> = ({ isOpen, on
               </div>
             )}
           </div>
+
+          <UnitPicker value={unitSelection} onChange={setUnitSelection} note={messageContent} customer={matchedCustomer || { name: newCustomerName, phone, customerType: newCustomerType }} />
 
           {/* Property Selection */}
           <div className="relative">

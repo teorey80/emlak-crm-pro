@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import type { Activity, ProspectNoteInput, ProspectCase, ProspectEvent, ProspectEventInput, ProspectImportRow, ProspectStartInput, ProspectActivitySource } from '../types';
+import type { Activity, UnitOption, UnitSelection, ProspectNoteInput, ProspectCase, ProspectEvent, ProspectEventInput, ProspectImportRow, ProspectStartInput, ProspectActivitySource } from '../types';
 import { attachProspectHistory, type LedgerActivity } from '../utils/prospecting';
 
 export interface ProspectingRepository {
@@ -48,6 +48,53 @@ async function listEngagementEvents() {
     if (page.length < 500) return events;
     cursor = page[page.length - 1].id;
   }
+}
+
+// --- Daire seçici (arama/aktivite formları) ---
+export async function listUnits(userId: string): Promise<UnitOption[]> {
+  const rows: UnitOption[] = [];
+  while (true) {
+    const { data, error } = await supabase.from('prospecting_cases')
+      .select('id,site_name,block,unit,stage,property_id,contact:prospecting_contacts!inner(id,name,phone,customer_id)')
+      .eq('user_id', userId).order('id').range(rows.length, rows.length + 499);
+    if (error) throw error;
+    rows.push(...(data as unknown as UnitOption[]));
+    if (data.length < 500) return rows;
+  }
+}
+
+export async function addUnit(input: { site_id: string | null; site_name: string; block: string; unit: string; owner_name: string; owner_phone: string }): Promise<string> {
+  const { data, error } = await supabase.rpc('prospecting_add_unit', { p_input: input });
+  if (error) throw error;
+  return data as string;
+}
+
+// Mevcut bir malik bağının üzerine yazmaz.
+export async function linkUnitOwner(contactId: string, customerId: string): Promise<void> {
+  const { error } = await supabase.from('prospecting_contacts').update({ customer_id: customerId }).eq('id', contactId).is('customer_id', null);
+  if (error) throw error;
+}
+export async function linkSelectedOwner(selection: UnitSelection | null, customerId: string): Promise<void> {
+  if (selection?.role === 'owner' && selection.linkOwner && selection.contactId) await linkUnitOwner(selection.contactId, customerId);
+}
+
+export async function convertUnit(caseId: string, propertyId: string): Promise<void> {
+  const { error } = await supabase.rpc('prospecting_convert_unit', { p_case_id: caseId, p_property_id: propertyId });
+  if (error) throw error;
+}
+
+export async function unitsById(ids: string[]): Promise<UnitOption[]> {
+  if (!ids.length) return [];
+  const { data, error } = await supabase.from('prospecting_cases')
+    .select('id,site_name,block,unit,stage,property_id,contact:prospecting_contacts!inner(id,name,phone,customer_id)').in('id', ids);
+  if (error) throw error;
+  return data as unknown as UnitOption[];
+}
+export async function customerUnits(customerId: string): Promise<UnitOption[]> {
+  const { data, error } = await supabase.from('prospecting_cases')
+    .select('id,site_name,block,unit,stage,property_id,contact:prospecting_contacts!inner(id,name,phone,customer_id)').eq('contact.customer_id', customerId);
+  if (error) throw error;
+  return data as unknown as UnitOption[];
 }
 
 export const prospectingRepository: ProspectingRepository = {
@@ -115,7 +162,7 @@ export const prospectingRepository: ProspectingRepository = {
       }
     };
     const [activities, customers] = await Promise.all([
-      readAll<Pick<Activity, 'id' | 'type' | 'customerId' | 'customerName' | 'propertyTitle' | 'date' | 'description' | 'status'>>(from => supabase.from('activities').select('id,type,customerId,customerName,propertyTitle,date,description,status').eq('user_id', uid).is('prospecting_event_id', null).neq('status', 'Planlandı').order('id').range(from, from + 499)),
+      readAll<Pick<Activity, 'id' | 'type' | 'customerId' | 'customerName' | 'propertyTitle' | 'date' | 'time' | 'description' | 'status' | 'unit_case_id' | 'unit_role'>>(from => supabase.from('activities').select('id,type,customerId,customerName,propertyTitle,date,time,description,status,unit_case_id,unit_role').eq('user_id', uid).is('prospecting_event_id', null).order('id').range(from, from + 499)),
       readAll<{ id: string; phone: string | null }>(from => supabase.from('customers').select('id,phone').eq('user_id', uid).order('id').range(from, from + 499)),
     ]);
     const phones = new Map(customers.map(customer => [customer.id, customer.phone || '']));

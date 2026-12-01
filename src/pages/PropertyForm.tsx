@@ -2,7 +2,7 @@ import { useCrmRecord } from '../utils/useCrmRecord';
 import EntityTags from '../components/EntityTags';
 import SitePicker from '../components/SitePicker';
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ImagePlus, Trash2, MapPin, Loader2, FileText,
   UserPlus, X, ChevronLeft, ChevronRight, Check, Building,
@@ -11,6 +11,10 @@ import {
 import toast from 'react-hot-toast';
 import { useData } from '../context/DataContext';
 import { Property, Customer } from '../types';
+import { convertUnit, linkUnitOwner } from '../services/prospectingService';
+import { unitLabel } from '../utils/prospecting';
+
+interface FromUnit { caseId: string; contactId: string; site: string; siteId: string | null; block: string; unit: string; rooms: string; ownerName: string; ownerPhone: string; customerId: string | null }
 import { supabase } from '../services/supabaseClient';
 import GoogleMapPicker, { geocodeAddress } from '../components/GoogleMapPicker';
 import {
@@ -50,6 +54,9 @@ import { uploadMultipleToCloudinary, isCloudinaryConfigured, compressImage } fro
 const PropertyForm: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams();
+  const location = useLocation();
+  // Daire Defteri'nden portföye dönüştürme (kapı numarası ilana yazılmaz, yalnız bağ kurulur)
+  const fromUnit = !id ? (location.state as { fromUnit?: FromUnit } | null)?.fromUnit : undefined;
   const { addProperty, updateProperty, properties, customers, addCustomer, session } = useData();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -147,6 +154,20 @@ const PropertyForm: React.FC = () => {
     }
   }, [id, editRecord]);
 
+  useEffect(() => {
+    if (!fromUnit) return;
+    const owner = customers.find(c => c.id === fromUnit.customerId);
+    setFormData(prev => ({
+      ...prev,
+      isInSite: true, site_id: fromUnit.siteId, siteName: fromUnit.site, site: fromUnit.site,
+      ...(fromUnit.rooms ? { rooms: fromUnit.rooms } : {}),
+      ...(fromUnit.customerId ? { ownerId: fromUnit.customerId, ownerName: owner?.name || fromUnit.ownerName } : {}),
+    }));
+    // Müşteri kartı yoksa "Yeni mülk sahibi" penceresi dolu gelir
+    if (!fromUnit.customerId) { setNewOwnerName(fromUnit.ownerName); setNewOwnerPhone(fromUnit.ownerPhone); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromUnit?.caseId]);
+
   // ── Taslak (draft) otomatik kaydetme ─────────────────────────────
   // Yeni ilan girişinde girilen veriler localStorage'a yedeklenir; böylece
   // sekmeden çıkma, sayfa yenileme veya hata sonrası veri kaybı yaşanmaz.
@@ -154,7 +175,7 @@ const PropertyForm: React.FC = () => {
 
   // Mount: kaydedilmiş taslağı geri yükle (yalnızca yeni ilan modunda)
   useEffect(() => {
-    if (id) return; // düzenleme modunda taslak kullanma
+    if (id || fromUnit) return; // düzenleme ve daire dönüştürmede taslak kullanma
     try {
       const raw = localStorage.getItem(DRAFT_KEY);
       if (!raw) return;
@@ -172,7 +193,7 @@ const PropertyForm: React.FC = () => {
 
   // Değişiklikleri debounce ile otomatik kaydet
   useEffect(() => {
-    if (id) return; // düzenleme modunda kaydetme
+    if (id || fromUnit) return; // düzenleme ve daire dönüştürmede taslağın üzerine yazma
     const handle = setTimeout(() => {
       try {
         // base64 görseller localStorage kotasını aşabilir — yalnızca CDN URL'lerini sakla
@@ -453,10 +474,19 @@ const PropertyForm: React.FC = () => {
       } else {
         await addProperty(propertyData);
         toast.success('İlan oluşturuldu!');
+        if (fromUnit) {
+          try {
+            await convertUnit(fromUnit.caseId, propertyData.id);
+            if (!fromUnit.customerId && propertyData.ownerId) await linkUnitOwner(fromUnit.contactId, propertyData.ownerId);
+          } catch (linkError) {
+            console.error('İlan daireye bağlanamadı:', linkError);
+            toast.error('İlan oluşturuldu ama Daire Defteri kaydına bağlanamadı.');
+          }
+        }
       }
       // Başarılı kayıttan sonra taslağı temizle
       try {
-        localStorage.removeItem(DRAFT_KEY);
+        if (!fromUnit) localStorage.removeItem(DRAFT_KEY);
       } catch { /* yok say */ }
       navigate('/properties');
     } catch (err: any) {
@@ -1290,6 +1320,7 @@ const PropertyForm: React.FC = () => {
               }}
             >
               <option value="">Seçiniz</option>
+              {formData.ownerId && !customers.some(c => c.id === formData.ownerId && (c.customerType === 'Mal Sahibi' || c.customerType === 'Satıcı')) && <option value={formData.ownerId}>{formData.ownerName || 'Kayıtlı mülk sahibi'}</option>}
               {customers.filter(c => c.customerType === 'Mal Sahibi' || c.customerType === 'Satıcı').map(c => (
                 <option key={c.id} value={c.id}>{c.name} - {c.phone}</option>
               ))}
@@ -1494,6 +1525,7 @@ const PropertyForm: React.FC = () => {
       </div>
 
       {id && <EntityTags type="property" id={id} editable/>}
+      {fromUnit && <p className="mb-4 rounded-xl border border-violet-200 dark:border-violet-900 bg-violet-50 dark:bg-violet-950/30 p-3 text-sm text-slate-700 dark:text-slate-200"><b>{unitLabel({ site_name: fromUnit.site, block: fromUnit.block, unit: fromUnit.unit })}</b> dairesi portföye dönüştürülüyor · Malik: {fromUnit.ownerName}. İlan bu daireye bağlanır, eski görüşmeler kalır. Daire numarası ilan metnine yazılmaz.</p>}
 
       {/* Progress Steps */}
       <div className="bg-white dark:bg-slate-800 rounded-xl p-4 mb-6 border border-gray-200 dark:border-slate-700">

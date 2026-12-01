@@ -1,4 +1,4 @@
-import type { Activity, ProspectSpokeWith, ProspectCase, ProspectEngagement, ProspectEvent, ProspectImportBatch, ProspectImportRow, ProspectStage } from '../types';
+import type { Activity, Customer, ProspectSpokeWith, UnitOption, ProspectCase, ProspectEngagement, ProspectEvent, ProspectImportBatch, ProspectImportRow, ProspectStage } from '../types';
 
 export type ProspectEngagementEvent = Pick<ProspectEvent, 'case_id' | 'outcome' | 'occurred_at'>;
 export const CALL_OUTCOMES = ['reached', 'no_answer', 'do_not_contact'] as const;
@@ -209,7 +209,7 @@ export const spokeWithLabel = (entry: { spoke_with?: ProspectSpokeWith | null; s
   return name && role ? `${name} (${role})` : name || role;
 };
 
-export type LedgerActivity = Pick<Activity, 'id' | 'type' | 'customerId' | 'customerName' | 'propertyTitle' | 'date' | 'description' | 'status'> & { phone: string };
+export type LedgerActivity = Pick<Activity, 'id' | 'type' | 'customerId' | 'customerName' | 'propertyTitle' | 'date' | 'time' | 'description' | 'status' | 'unit_case_id' | 'unit_role'> & { phone: string };
 export interface LedgerEntry {
   id: string;
   date: string; // YYYY-MM-DD; bilinmiyorsa boş
@@ -219,6 +219,7 @@ export interface LedgerEntry {
   note: string;
   next?: string;
   contact: boolean; // gerçek temas/bilgi (plan değil)
+  planned?: boolean; // randevu
   activityId?: string;
 }
 
@@ -236,10 +237,13 @@ export function ledgerEntries(records: ProspectCase[], activities: LedgerActivit
   const result = new Map<string, LedgerEntry[]>();
   const byPhone = new Map<string, ProspectCase[]>();
   const byUnit = new Map<string, ProspectCase[]>();
+  const byCustomer = new Map<string, ProspectCase[]>();
+  const byId = new Map(records.map(item => [item.id, item]));
   const push = <K,>(map: Map<K, ProspectCase[]>, key: K, item: ProspectCase) => map.set(key, [...(map.get(key) || []), item]);
   for (const item of records) {
     const phone = normalizePhone(item.contact.phone);
     if (phone.length === 10) push(byPhone, phone, item);
+    if (item.contact.customer_id) push(byCustomer, item.contact.customer_id, item);
     if (item.block.trim() && item.unit.trim()) push(byUnit, unitKey(item.block, item.unit), item);
     result.set(item.id, (item.history || []).map(event => ({
       id: event.id,
@@ -254,6 +258,13 @@ export function ledgerEntries(records: ProspectCase[], activities: LedgerActivit
   }
   for (const activity of activities) {
     const matched = new Map<string, ProspectCase>();
+    const explicit = activity.unit_case_id ? byId.get(activity.unit_case_id) : undefined;
+    const planned = activity.status === 'Planlandı';
+    // Formda seçilen daire kesindir; tahmine yalnız seçim yoksa bakılır. Seçimsiz randevu defterde gösterilmez.
+    if (explicit) matched.set(explicit.id, explicit);
+    else if (planned) continue;
+    else {
+    for (const item of byCustomer.get(activity.customerId) || []) matched.set(item.id, item);
     for (const item of byPhone.get(normalizePhone(activity.phone)) || []) matched.set(item.id, item);
     const mentions = unitMentions(`${activity.customerName || ''}\n${activity.description || ''}`);
     // Metinde açık daire varsa, aynı kişinin diğer dairelerine yazma.
@@ -265,9 +276,12 @@ export function ledgerEntries(records: ProspectCase[], activities: LedgerActivit
       const safe = sites.size <= 1 ? named : named.filter(item => text.includes(normalizeSearch(item.site_name)));
       if (safe.length) { matched.clear(); for (const item of safe) matched.set(item.id, item); }
     }
+    }
     for (const item of matched.values()) result.get(item.id)!.push({
-      id: `activity-${activity.id}`, activityId: activity.id, date: activity.date || '', sort: `${activity.date || ''}|`,
-      who: activity.customerName || '', kind: activity.type, note: activity.description || '', contact: true,
+      id: `activity-${activity.id}`, activityId: activity.id, date: activity.date || '', sort: `${activity.date || ''}|${activity.time || ''}`,
+      who: activity.unit_role ? spokeWithLabel({ spoke_with: activity.unit_role, spoke_with_name: activity.customerName }) : activity.customerName || '',
+      kind: planned ? `Randevu · ${activity.type}${activity.time ? ` · ${activity.time.slice(0, 5)}` : ''}` : activity.type,
+      note: activity.description || '', contact: !planned, planned,
     });
   }
   for (const item of records) {
@@ -290,3 +304,53 @@ export const toCsv = (rows: string[][]) => '\uFEFF' + rows.map(row => row.map(ce
   const safe = /^[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell;
   return `"${safe.replace(/"/g, '""')}"`;
 }).join(';')).join('\r\n');
+
+// --- Daire seçici ---
+export const unitLabel = (item: { site_name: string; block: string; unit: string }) =>
+  [item.site_name, [item.block.trim(), item.unit.trim() && `D.${item.unit.trim()}`].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+
+const unitNumber = (value: string) => normalizeSearch(value.trim()).replace(/^0+(?=\d)/, '');
+export function searchUnits(units: UnitOption[], query: string): UnitOption[] {
+  const text = normalizeSearch(query).replace(/([a-z]\d{1,2})d(\d)/g, '$1 $2').replace(/\bd\.?(?=\d)/g, '');
+  const tokens = text.split(/[\s,./-]+/).filter(token => token && !['blok', 'daire', 'd', 'no'].includes(token));
+  if (!tokens.length) return [];
+  const digits = normalizePhone(query);
+  if (/^[+\d\s().-]+$/.test(query) && digits.length >= 7) return units.filter(item => normalizePhone(item.contact.phone).includes(digits));
+  return units.filter(item => {
+    const block = normalizeSearch(item.block.trim()); const unit = unitNumber(item.unit);
+    const words = normalizeSearch(`${item.site_name} ${item.contact.name}`).split(/\s+/);
+    return tokens.every(token => token === block || unitNumber(token) === unit || (/[^\d]/.test(token) && words.some(word => word.startsWith(token))));
+  }).sort((a, b) => a.site_name.localeCompare(b.site_name, 'tr') || a.block.localeCompare(b.block, 'tr', { numeric: true }) || a.unit.localeCompare(b.unit, 'tr', { numeric: true }));
+}
+
+const TITLES = new Set(['bey', 'hanim', 'nef', 'mal', 'sahibi', 'malik', 'kiracisi', 'camlitepe', 'kiralik', 'satilik', 'fsbo', 'emlak']);
+const nameWords = (value: string) => [...new Set(normalizeSearch(value).split(/[^\p{L}]+/u).filter(word => word.length > 1 && !TITLES.has(word)))];
+export function suggestUnits(units: UnitOption[], person: { customerId: string; name: string; phone: string; note: string }): Array<{ unit: UnitOption; reason: string }> {
+  const phone = normalizePhone(person.phone); const words = nameWords(person.name);
+  const mentions = new Set(unitMentions(`${person.name}\n${person.note}`));
+  const found: Array<{ unit: UnitOption; reason: string; rank: number }> = [];
+  for (const unit of units) {
+    if (person.customerId && unit.contact.customer_id === person.customerId) found.push({ unit, reason: 'Bu müşteri dairenin maliki', rank: 0 });
+    else if (unit.block.trim() && mentions.has(unitKey(unit.block, unit.unit))) found.push({ unit, reason: 'Yazdığın metinde bu daire geçiyor', rank: 1 });
+    else if (phone.length === 10 && normalizePhone(unit.contact.phone) === phone) found.push({ unit, reason: 'Telefonu malikle aynı', rank: 2 });
+    else {
+      const owner = nameWords(unit.contact.name);
+      const [small, large] = words.length <= owner.length ? [words, owner] : [owner, words];
+      if (small.length >= 2 && small.every(word => large.includes(word))) found.push({ unit, reason: 'Adı malike benziyor; bu daire olabilir mi?', rank: 3 });
+    }
+  }
+  return found.sort((a, b) => a.rank - b.rank).map(({ unit, reason }) => ({ unit, reason }));
+}
+
+export function defaultUnitRole(unit: UnitOption | null, customer?: { id?: string; name?: string; phone?: string; customerType?: Customer['customerType'] | '' } | null): ProspectSpokeWith {
+  if (unit && customer) {
+    if (customer.id && unit.contact.customer_id === customer.id) return 'owner';
+    if (normalizePhone(customer.phone || '').length === 10 && normalizePhone(customer.phone || '') === normalizePhone(unit.contact.phone)) return 'owner';
+  }
+  switch (customer?.customerType) {
+    case 'Mal Sahibi': case 'Satıcı': return unit?.contact.customer_id && unit.contact.customer_id !== customer.id ? 'other' : 'owner';
+    case 'Emlakçı': return 'agent';
+    case 'Kiracı': return 'tenant';
+    default: return 'other';
+  }
+}

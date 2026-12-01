@@ -17,6 +17,23 @@ export interface ProspectNoteInput {
   next_action_at: string | null;
 }
 
+// Aktivite formlarındaki daire seçimi
+export interface UnitOption {
+  id: string;
+  site_name: string;
+  block: string;
+  unit: string;
+  stage: ProspectStage;
+  property_id?: string | null;
+  contact: { id: string; name: string; phone: string; customer_id: string | null };
+}
+export interface UnitSelection {
+  caseId: string;
+  contactId: string;
+  role: ProspectSpokeWith;
+  linkOwner: boolean;
+}
+
 export interface ProspectEngagement {
   conversations: number;
   attempts: number;
@@ -88,6 +105,7 @@ export interface ProspectCase {
   next_action: string;
   next_action_at: string | null;
   closed_reason: string;
+  property_id?: string | null;
   version: number;
   created_at: string;
   engagement?: ProspectEngagement;
@@ -387,6 +405,8 @@ export interface Activity {
   time?: string; // HH:mm format
   description: string;
   status: 'Olumlu' | 'Olumsuz' | 'Düşünüyor' | 'Tamamlandı' | 'Planlandı';
+  unit_case_id?: string | null; // Görüşmenin ait olduğu daire (Daire Defteri)
+  unit_role?: ProspectSpokeWith | null;
   prospecting_event_id?: string | null;
   prospecting_case_id?: string | null;
   prospecting_source_kind?: 'list' | 'fsbo' | 'manual' | null;

@@ -7,7 +7,9 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation, Link, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useData } from '../context/DataContext';
-import { Activity, Customer, ShownProperty } from '../types';
+import { Activity, Customer, ShownProperty, UnitSelection } from '../types';
+import UnitPicker from '../components/UnitPicker';
+import { linkSelectedOwner } from '../services/prospectingService';
 import { UserPlus, ArrowLeft, X, Mic, StopCircle } from 'lucide-react';
 import { useEffect } from 'react';
 
@@ -36,6 +38,9 @@ const ActivityForm: React.FC = () => {
     const [shownProperties, setShownProperties] = useState<ShownProperty[]>(
         appointmentPrefill?.propertyId ? [{ propertyId: appointmentPrefill.propertyId, title: appointmentPrefill.propertyTitle || null }] : []
     );
+    // Görüşmenin ait olduğu daire (portföy olmasa da)
+    const [unitSelection, setUnitSelection] = useState<UnitSelection | null>(appointmentPrefill?.unit_case_id
+        ? { caseId: appointmentPrefill.unit_case_id, contactId: '', role: appointmentPrefill.unit_role || 'other', linkOwner: false } : null);
     const [hadShownProperties, setHadShownProperties] = useState(false);
     const isShowing = formData.type === 'Yer Gösterimi';
     const isCall = formData.type === 'Gelen Arama' || formData.type === 'Giden Arama';
@@ -99,6 +104,7 @@ const ActivityForm: React.FC = () => {
                     sharing_status: activityToEdit.sharing_status,
                     external_listing_url: activityToEdit.external_listing_url
                 });
+                setUnitSelection(activityToEdit.unit_case_id ? { caseId: activityToEdit.unit_case_id, contactId: '', role: activityToEdit.unit_role || 'other', linkOwner: false } : null);
                 const saved = Array.isArray(activityToEdit.shown_properties) ? activityToEdit.shown_properties : [];
                 setHadShownProperties(saved.length > 0);
                 setShownProperties(saved.length > 0 ? saved
@@ -136,6 +142,8 @@ const ActivityForm: React.FC = () => {
             customerId: formData.customerId,
             customerName: selectedCustomer?.name || formData.customerName || 'Bilinmeyen Müşteri',
             propertyId,
+            unit_case_id: unitSelection?.caseId || null,
+            unit_role: unitSelection?.role || null,
             site_id: propertyId ? null : formData.site_id || null,
             rooms: propertyId ? null : formData.rooms || null,
             transaction_type: propertyId ? null : formData.transaction_type || null,
@@ -149,12 +157,18 @@ const ActivityForm: React.FC = () => {
             status: formData.status as any
         };
 
+        const linkOwner = async () => {
+            try { await linkSelectedOwner(unitSelection, activityData.customerId); }
+            catch (linkError) { console.error('Malik bağı kurulamadı:', linkError); toast.error('Kayıt yapıldı ama müşteri daireye malik olarak bağlanamadı.'); }
+        };
         try {
             if (id) {
                 await updateActivity(activityData);
+                await linkOwner();
                 toast.success('Aktivite güncellendi!');
             } else {
                 await addActivity(activityData);
+                await linkOwner();
                 if (planFollowUp) {
                     try {
                         await addActivity({
@@ -164,6 +178,8 @@ const ActivityForm: React.FC = () => {
                             customerName: activityData.customerName,
                             propertyId,
                             propertyTitle: selectedProperty?.title || activityData.propertyTitle,
+                            unit_case_id: activityData.unit_case_id,
+                            unit_role: activityData.unit_role,
                             ...(followUp.type === 'Yer Gösterimi' && propertyId
                                 ? { shown_properties: [{ propertyId, title: selectedProperty?.title || null }] }
                                 : {}),
@@ -308,6 +324,8 @@ const ActivityForm: React.FC = () => {
                             ))}
                         </select>
                     </div>
+
+                    <UnitPicker value={unitSelection} onChange={setUnitSelection} autoSelect={!id} note={formData.description} customer={customers.find(c => c.id === formData.customerId) || (formData.customerId ? { id: formData.customerId, name: formData.customerName } : null)} />
 
                     {/* Property Selection */}
                     {isShowing ? <ShownPropertiesPicker value={shownProperties} onChange={setShownProperties} /> : <div>
@@ -462,7 +480,7 @@ const ActivityForm: React.FC = () => {
                                         className="w-full rounded-lg border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 border p-2.5 text-gray-900 dark:text-white"
                                     />
                                     <p className="text-xs text-gray-500 dark:text-slate-400">
-                                        Arama bugünün kaydı olarak kalır; randevu aynı müşteri ve portföye bağlı, "Planlandı" durumunda ayrı bir kayıt olarak takvime düşer.
+                                        Arama bugünün kaydı olarak kalır; randevu aynı müşteri, daire ve portföye bağlı, "Planlandı" durumunda ayrı bir kayıt olarak takvime düşer.
                                     </p>
                                 </>
                             )}

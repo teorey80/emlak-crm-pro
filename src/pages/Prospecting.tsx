@@ -1,5 +1,5 @@
 import EntityTags from '../components/EntityTags';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, BookOpen, CalendarCheck, Columns3, Database, Phone, RefreshCw, Search, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -37,7 +37,7 @@ const ProspectCalls: React.FC<{ entries: ReturnType<typeof prospectCalls>; onOpe
   <p className="text-xs text-slate-500 mt-2">{item.contact.do_not_contact ? 'Arama dışı' : item.next_action_at ? `Sıradaki takip: ${formatProspectDate(item.next_action_at)} · ${item.next_action}` : `Güncel durum: ${PROSPECT_STAGES[item.stage]}`}</p>
 <EntityTags type="activity" id={`PROSPECT-${event.id}`}/></div>)}</div> : <p className="text-sm text-slate-500 py-3">Bu tarih ve filtrelerde yapılmış arama yok.</p>;
 
-export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository; preview?: boolean; activityId?: string; caseId?: string; ledger?: boolean; onActivityDone?: () => void; onDataChanged?: () => Promise<void> }> = ({ repository, preview = false, activityId, caseId, ledger = false, onActivityDone, onDataChanged }) => {
+export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository; preview?: boolean; onConvertUnit?: (item: ProspectCase) => void; activityId?: string; caseId?: string; ledger?: boolean; onActivityDone?: () => void; onDataChanged?: () => Promise<void> }> = ({ repository, preview = false, onConvertUnit, activityId, caseId, ledger = false, onActivityDone, onDataChanged }) => {
   const [creating, setCreating] = useState(false);
   const [sourceFilter, setSourceFilter] = useState('all');
   const [records, setRecords] = useState<ProspectCase[]>([]);
@@ -129,7 +129,7 @@ export const ProspectingWorkspace: React.FC<{ repository: ProspectingRepository;
     </div>
     {!isLedger && (site || sourceFilter !== 'all' || engagementFilter !== 'all') && <button type="button" onClick={() => { setSite(''); setSourceFilter('all'); setEngagementFilter('all'); }} className="text-sm text-sky-700 dark:text-sky-300 underline">Filtreleri temizle · Tüm siteler ve kaynaklar</button>}
     {error && <div role="alert" className="p-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-200"><p className="font-medium">Liste yüklenemedi</p><p className="text-sm mt-1">{error}</p></div>}
-    {isLedger && !error && records.length > 0 && <UnitLedger records={records} repository={repository} today={today} initialCaseId={ledger ? caseId : undefined} onOpenCard={item => open(item)} onSaved={async () => {
+    {isLedger && !error && records.length > 0 && <UnitLedger records={records} repository={repository} today={today} initialCaseId={ledger ? caseId : undefined} onOpenCard={item => open(item)} onConvert={onConvertUnit} onSaved={async () => {
       toast.success('Not daire geçmişine eklendi.');
       void onDataChanged?.().catch(() => {});
       try { await reload(); } catch { toast.error('Not kaydedildi; liste yenilenemedi. Yenile düğmesini kullanın.'); }
@@ -174,5 +174,7 @@ const ClockIcon = ArrowRight;
 export default function Prospecting() {
   const { session, refetchData } = useData();
   const [params, setParams] = useSearchParams();
-  return <ProspectingWorkspace key={session?.user.id} repository={prospectingRepository} onDataChanged={refetchData} caseId={params.get('case') || undefined} ledger={params.get('view') === 'ledger'} activityId={params.get('activity') || undefined} onActivityDone={() => setParams({}, { replace: true })} />;
+  const navigate = useNavigate();
+  const convert = (item: ProspectCase) => navigate('/properties/new', { state: { fromUnit: { caseId: item.id, contactId: item.contact.id, site: item.site_name, siteId: item.site_id || null, block: item.block, unit: item.unit, rooms: item.rooms || '', ownerName: item.contact.name, ownerPhone: item.contact.phone, customerId: item.contact.customer_id || null } } });
+  return <ProspectingWorkspace key={session?.user.id} repository={prospectingRepository} onDataChanged={refetchData} onConvertUnit={convert} caseId={params.get('case') || undefined} ledger={params.get('view') === 'ledger'} activityId={params.get('activity') || undefined} onActivityDone={() => setParams({}, { replace: true })} />;
 }

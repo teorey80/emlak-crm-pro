@@ -8,7 +8,9 @@ import toast from 'react-hot-toast';
 import { syncCalendarActivity } from '../services/googleWorkspaceService';
 import DocumentManager from '../components/DocumentManager';
 import { supabase } from '../services/supabaseClient';
-import type { Activity } from '../types';
+import type { Activity, UnitOption } from '../types';
+import { customerUnits, unitsById } from '../services/prospectingService';
+import { PROSPECT_STAGES, unitLabel } from '../utils/prospecting';
 import { useData } from '../context/DataContext';
 import { isInternationalPhone, toWhatsAppNumber } from '../utils/validation';
 
@@ -25,6 +27,24 @@ const CustomerDetail: React.FC = () => {
             .then(({ data, error }) => { if (!cancelled) setHistory({ id, rows: (data || []) as Activity[], error: !!error }); });
         return () => { cancelled = true; };
     }, [id, session?.user.id, loadedActivities]);
+    // Müşterinin maliki olduğu daireler ve aktivitelerde geçen daireler
+    const [ownedUnits, setOwnedUnits] = useState<UnitOption[]>([]);
+    const [unitNames, setUnitNames] = useState<Record<string, string>>({});
+    useEffect(() => {
+        if (!id || !session?.user.id) return;
+        let cancelled = false;
+        setOwnedUnits([]);
+        customerUnits(id).then(rows => { if (!cancelled) setOwnedUnits(rows); }).catch(error => console.error('Daireler yüklenemedi:', error));
+        return () => { cancelled = true; };
+    }, [id, session?.user.id]);
+    const unitIds = [...new Set(history.rows.map(row => row.unit_case_id).filter((value): value is string => !!value))].sort().join(',');
+    useEffect(() => {
+        if (!unitIds) return;
+        let cancelled = false;
+        unitsById(unitIds.split(',')).then(rows => { if (!cancelled) setUnitNames(Object.fromEntries(rows.map(row => [row.id, unitLabel(row)]))); })
+            .catch(error => console.error('Daire adları yüklenemedi:', error));
+        return () => { cancelled = true; };
+    }, [unitIds]);
     const activities = history.id === id && !history.error ? history.rows : loadedActivities;
     const { record: customer, loading: recordLoading, error: recordError } = useCrmRecord('customers', id, customers);
 
@@ -217,6 +237,7 @@ const CustomerDetail: React.FC = () => {
                                                 <time className="text-xs font-normal text-gray-500 dark:text-slate-400 bg-white dark:bg-slate-800 px-2 py-1 rounded border border-gray-200 dark:border-slate-600">{activity.date}</time>
                                             </div>
 
+                                            {activity.unit_case_id && unitNames[activity.unit_case_id] && <Link to={`/prospecting?view=ledger&case=${activity.unit_case_id}`} className="block mb-2 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:underline">Daire: {unitNames[activity.unit_case_id]}</Link>}
                                             {activity.propertyTitle && (
                                                 <Link to={`/properties/${activity.propertyId}`} className="block mb-2 text-xs font-semibold text-[#1193d4] hover:underline">
                                                     İlgili Emlak: {activity.propertyTitle}
@@ -253,6 +274,10 @@ const CustomerDetail: React.FC = () => {
 
                 {/* Profile Sidebar Right Column */}
                 <div className="w-full lg:w-96 space-y-6 order-1 lg:order-2">
+                    {ownedUnits.length > 0 && <div className="bg-violet-50 dark:bg-violet-950/30 p-5 rounded-2xl border border-violet-200 dark:border-violet-900 space-y-2">
+                        <h3 className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-2"><Home className="w-4 h-4 text-violet-600" /> Maliki olduğu daireler</h3>
+                        {ownedUnits.map(unit => <Link key={unit.id} to={`/prospecting?view=ledger&case=${unit.id}`} className="block text-sm hover:underline"><b className="text-violet-800 dark:text-violet-200">{unitLabel(unit)}</b><span className="block text-xs text-slate-600 dark:text-slate-400">{PROSPECT_STAGES[unit.stage]} · geçmişini aç</span></Link>)}
+                    </div>}
                     {/* Customer Card */}
                     <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 transition-colors">
                         <div className="text-center mb-6">

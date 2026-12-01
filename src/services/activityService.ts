@@ -1,9 +1,11 @@
 import { supabase } from './supabaseClient';
 import type { Activity } from '../types';
 
+export type ListedActivity = Activity & { unit_case?: { id: string; site_name: string; block: string; unit: string } | null };
+
 export interface ActivityFilters { search: string; type: string; source: string; date: string; record?: string; }
 export async function listActivityPage(filters: ActivityFilters, offset = 0, pageSize = 50) {
-  let query = supabase.from('activities').select('*', { count: 'exact' })
+  let query = supabase.from('activities').select('*, unit_case:prospecting_cases(id,site_name,block,unit)', { count: 'exact' })
     .order('date', { ascending: false, nullsFirst: false })
     .order('time', { ascending: false, nullsFirst: false }).order('id', { ascending: false });
   if (filters.record) query = query.eq('id', filters.record);
@@ -19,5 +21,5 @@ export async function listActivityPage(filters: ActivityFilters, offset = 0, pag
   }
   const { data, error, count } = await query.range(offset, offset + pageSize - 1);
   if (error) throw error;
-  return { rows: data as Activity[], count: count || 0 };
+  return { rows: data as unknown as ListedActivity[], count: count || 0 };
 }

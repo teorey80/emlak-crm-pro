@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ledgerEntries, toCsv, unitMentions, attachProspectHistory, prospectCalls, attachEngagement, prospectEngagementStatus, prospectSourceName, followUpState, fromIstanbulInput, matchesProspect, normalizePhone, normalizeSearch, parseDelimited, parseProspectImport, toIstanbulInput, validateImport } from './prospecting.ts';
-import type { ProspectCase, ProspectImportRow, ProspectEvent } from '../types.ts';
+import { searchUnits, suggestUnits, defaultUnitRole, ledgerEntries, toCsv, unitMentions, attachProspectHistory, prospectCalls, attachEngagement, prospectEngagementStatus, prospectSourceName, followUpState, fromIstanbulInput, matchesProspect, normalizePhone, normalizeSearch, parseDelimited, parseProspectImport, toIstanbulInput, validateImport } from './prospecting.ts';
+import type { UnitOption, ProspectCase, ProspectImportRow, ProspectEvent } from '../types.ts';
 
 const row = (source_key = 'sheet:1'): ProspectImportRow => ({ source_key, source_url: '', name: 'Örnek Malik', phone: '0532 000 00 00', site_name: 'Örnek Site', block: 'A', unit: '03', stage: 'new', do_not_contact: false, transaction_type: 'Belirsiz', priority: 'Normal', source_note: '', source_metadata: {}, data_warning: '', next_action: '', next_action_at: null, events: [] });
 const item = (stage: ProspectCase['stage'], due: string | null, blocked = false): ProspectCase => ({ ...row(), id: '1', contact_id: 'c', contact: { id: 'c', name: 'Örnek', phone: '5320000000', do_not_contact: blocked }, stage, next_action_at: due, last_note: '', last_contact_at: null, closed_reason: '', version: 1, created_at: '' });
@@ -149,4 +149,33 @@ test('Ledger joins notes and activities to the right unit', () => {
 });
 test('CSV export is Excel friendly and neutralizes formulas', () => {
   assert.equal(toCsv([['Not', '=1+1'], ['a"b', '05']]), '\uFEFF"Not";"\'=1+1"\r\n"a""b";"05"');
+});
+
+const option = (id: string, block: string, unit: string, name: string, phone = '', customer_id: string | null = null): UnitOption => ({ id, site_name: 'Nef Çamlıtepe', block, unit, stage: 'pool', contact: { id, name, phone, customer_id } });
+const g4 = option('a', 'G4', '10', 'Emine Gülbin Bozkurt', '5324143505');
+const others = [option('b', 'G4', '01', 'Ali Veli'), option('c', 'G1', '10', 'Gülbin Kaya'), option('d', 'I2', '41', 'Hakan Dülger')];
+test('Unit search understands how units are typed', () => {
+  for (const query of ['g4 10', 'G4 D.10', 'g4 blok daire 10', 'G4-10', 'gülbin boz', '0532 414 35 05', 'nef g4 10']) assert.deepEqual(searchUnits([g4, ...others], query).map(item => item.id), ['a'], query);
+  assert.deepEqual(searchUnits([g4, ...others], 'ı2 41').map(item => item.id), ['d']);
+  assert.deepEqual(searchUnits([g4, ...others], 'g4 1').map(item => item.id), ['b']);
+});
+test('Owner with a different phone is suggested, never silently linked', () => {
+  const person = { customerId: 'x', name: 'Gülbin Bozkurt', phone: '05323638952', note: '' };
+  assert.deepEqual(suggestUnits([g4, ...others], person).map(item => item.unit.id), ['a']);
+  assert.deepEqual(suggestUnits([g4, ...others], { ...person, name: 'Gülbin Hanım' }), []);
+  assert.deepEqual(suggestUnits([g4, ...others], { ...person, name: 'Kader Hanım', note: 'I2 d.41 kiracısı' }).map(item => item.unit.id), ['d']);
+  assert.equal(defaultUnitRole(g4, { id: 'x', customerType: 'Mal Sahibi' }), 'owner');
+  assert.equal(defaultUnitRole({ ...g4, contact: { ...g4.contact, customer_id: 'other' } }, { id: 'x', customerType: 'Mal Sahibi' }), 'other');
+});
+test('A chosen unit wins over guesses; appointments show but are not conversations', () => {
+  const flat = (id: string, unit: string, phone: string): ProspectCase => ({ ...item('pool', null), id, block: 'G4', unit, contact: { id, name: `Malik ${id}`, phone, do_not_contact: false, customer_id: id === 'a' ? 'cust' : null } });
+  const base = { type: 'Gelen Arama' as const, customerId: 'cust', customerName: 'Gülbin', date: '2026-11-30', phone: '' };
+  const ledger = ledgerEntries([flat('a', '10', ''), flat('b', '11', '5320000002')], [
+    { ...base, id: '1', description: 'G4 d.10', status: 'Olumlu', phone: '5320000002', unit_case_id: 'b', unit_role: 'management' },
+    { ...base, id: '2', description: 'sonraki', status: 'Olumlu' },
+    { ...base, id: '3', description: 'randevu', status: 'Planlandı', date: '2026-12-05', unit_case_id: 'a', unit_role: 'owner' },
+    { ...base, id: '4', description: 'bağsız randevu', status: 'Planlandı', phone: '5320000002' },
+  ]);
+  assert.deepEqual(ledger.get('b')!.map(entry => [entry.activityId, entry.who]), [['1', 'Gülbin (Yönetim)']]);
+  assert.deepEqual(ledger.get('a')!.map(entry => [entry.activityId, entry.contact]), [['3', false], ['2', true]]);
 });

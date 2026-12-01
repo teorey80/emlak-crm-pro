@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { RefreshCw, PhoneIncoming, PhoneOutgoing, Home, Users, FileSignature, Wallet, Activity as ActivityIcon, UserPlus, Building2, Search, ListTodo, Handshake, FileText, NotebookPen } from 'lucide-react';
 import { supabase } from '../services/supabaseClient';
 import { useData } from '../context/DataContext';
-import { spokeWithLabel } from '../utils/prospecting';
+import { spokeWithLabel, unitLabel } from '../utils/prospecting';
 import type { ProspectSpokeWith } from '../types';
 import { formatPhoneNumber } from '../utils/validation';
 
@@ -68,7 +68,7 @@ const TodayTimeline: React.FC = () => {
     const { day, next, start, end } = localDayBounds();
     try {
     const [activityResult, customerResult, propertyResult, requestResult, taskResult, saleResult, noteResult, documentResult] = await Promise.all([
-        supabase.from('activities').select('id,type,customerName,propertyTitle,description,date,time,status,created_at').eq('user_id', session.user.id).or(`and(date.gte.${day},date.lt.${next}),and(created_at.gte.${start},created_at.lt.${end})`),
+        supabase.from('activities').select('id,type,customerName,propertyTitle,description,date,time,status,created_at,unit_case:prospecting_cases(site_name,block,unit)').eq('user_id', session.user.id).or(`and(date.gte.${day},date.lt.${next}),and(created_at.gte.${start},created_at.lt.${end})`),
         supabase.from('customers').select('id,name,phone,source,customerType,created_at').eq('user_id', session.user.id).gte('created_at', start).lt('created_at', end),
         supabase.from('properties').select('id,title,created_at').eq('user_id', session.user.id).gte('created_at', start).lt('created_at', end),
         supabase.from('requests').select('id,customerName,created_at,requestType').eq('user_id', session.user.id).gte('created_at', start).lt('created_at', end),
@@ -88,7 +88,7 @@ const TodayTimeline: React.FC = () => {
           label: row.type || 'Aktivite',
           icon: ACTIVITY_ICONS[row.type] || <ActivityIcon className="w-4 h-4 text-slate-500" />,
           who: row.customerName || undefined,
-          detail: row.propertyTitle ? `Portföy: ${row.propertyTitle}` : undefined,
+          detail: [row.unit_case ? `Daire: ${unitLabel(row.unit_case as unknown as UnitNoteRow['case'] & object)}` : '', row.propertyTitle ? `Portföy: ${row.propertyTitle}` : ''].filter(Boolean).join(' · ') || undefined,
           note: row.description || undefined,
           badge: row.status || undefined,
           dateNote: datedToday ? undefined : `${shortDate(row.date)}${time ? ` ${time}` : ''} tarihli`,

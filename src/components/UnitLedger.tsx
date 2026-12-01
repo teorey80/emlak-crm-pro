@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Download, Phone, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Home, Phone, Search } from 'lucide-react';
 import type { ProspectCase, ProspectSpokeWith, ProspectStage } from '../types';
 import { prospectingError, type ProspectingRepository } from '../services/prospectingService';
 import { CLOSED_STAGES, compareUnits, followUpState, fromIstanbulInput, istanbulDate, formatProspectDate, ledgerEntries, matchesProspect, normalizePhone, normalizeSearch, PROSPECT_STAGES, SPOKE_WITH_LABELS, toCsv, type LedgerActivity, type LedgerEntry } from '../utils/prospecting';
@@ -78,10 +78,11 @@ interface Props {
   today: string;
   initialCaseId?: string;
   onOpenCard: (item: ProspectCase) => void;
+  onConvert?: (item: ProspectCase) => void;
   onSaved: () => Promise<void>;
 }
 
-const UnitLedger: React.FC<Props> = ({ records, repository, today, initialCaseId, onOpenCard, onSaved }) => {
+const UnitLedger: React.FC<Props> = ({ records, repository, today, initialCaseId, onOpenCard, onConvert, onSaved }) => {
   const initial = records.find(item => item.id === initialCaseId);
   const sites = useMemo(() => {
     const counts = new Map<string, number>();
@@ -171,14 +172,18 @@ const UnitLedger: React.FC<Props> = ({ records, repository, today, initialCaseId
       {rows.map(item => {
         const own = entries.get(item.id) || [];
         const last = own.find(entry => entry.contact);
+        const meeting = own.filter(entry => entry.planned && entry.date >= today).pop();
         const open = openId === item.id;
         const phone = normalizePhone(item.contact.phone);
+        // Müşteri kartındaki numara listedekinden farklıysa o da görünsün
+        const cardPhone = item.contact.customer_id ? activities.find(entry => entry.customerId === item.contact.customer_id)?.phone || '' : '';
+        const secondPhone = !item.contact.do_not_contact && normalizePhone(cardPhone).length === 10 && normalizePhone(cardPhone) !== phone ? cardPhone : '';
         return <div key={item.id} className="border-b last:border-b-0 border-slate-100 dark:border-slate-700">
           <button type="button" aria-expanded={open} onClick={() => toggle(item.id)} className={`w-full text-left grid grid-cols-[72px_minmax(0,1fr)_20px] ${cols} gap-x-3 gap-y-1 px-4 py-3 text-sm items-start hover:bg-sky-50/60 dark:hover:bg-slate-700/50 ${open ? 'bg-sky-50 dark:bg-slate-700/60' : ''}`}>
             <span className="font-bold text-slate-900 dark:text-white">{[item.block, item.unit && `D.${item.unit}`].filter(Boolean).join(' ') || '—'}</span>
             <span className="font-medium break-words">{item.contact.name}</span>
             <span className="md:hidden row-start-1 col-start-3 text-slate-400">{open ? <ChevronDown size={18} /> : <ChevronRight size={18} />}</span>
-            <span className="col-start-2 md:col-start-auto text-xs md:text-sm text-slate-600 dark:text-slate-300">{PROSPECT_STAGES[item.stage]}{isDue(item) && <b className="block text-xs text-amber-700 dark:text-amber-300">Takip zamanı geldi</b>}</span>
+            <span className="col-start-2 md:col-start-auto text-xs md:text-sm text-slate-600 dark:text-slate-300">{PROSPECT_STAGES[item.stage]}{isDue(item) && <b className="block text-xs text-amber-700 dark:text-amber-300">Takip zamanı geldi</b>}{meeting && <b className="block text-xs text-violet-700 dark:text-violet-300">Randevu {dayLabel(meeting.date)}</b>}</span>
             <span className="col-start-2 md:col-start-auto text-xs md:text-sm text-slate-500 dark:text-slate-400">{last ? dayLabel(last.date) : <span className="hidden md:inline">—</span>}</span>
             <span className="col-start-2 md:col-start-auto text-xs md:text-sm text-slate-600 dark:text-slate-300 break-words">{last?.who || <span className="hidden md:inline">—</span>}</span>
             <span className="col-start-2 md:col-start-auto line-clamp-2 break-words">{last ? last.note : item.source_note.trim() ? <span className="text-slate-500 dark:text-slate-400">Liste bilgisi: {item.source_note.trim()}</span> : <span className="text-slate-400 hidden md:inline">Henüz kayıt yok</span>}</span>
@@ -189,8 +194,13 @@ const UnitLedger: React.FC<Props> = ({ records, repository, today, initialCaseId
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <span>{item.contact.phone || 'Telefon yok'}</span>
                 {phone.length === 10 && !item.contact.do_not_contact && <a href={`tel:+90${phone}`} className="flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium"><Phone size={14} /> Ara</a>}
+                {secondPhone && <a href={`tel:+90${normalizePhone(secondPhone)}`} className="flex items-center gap-1 text-sky-700 dark:text-sky-300 font-medium"><Phone size={14} /> {secondPhone} (müşteri kartı)</a>}
+                {item.contact.customer_id && <Link to={`/customers/${item.contact.customer_id}`} className="text-sky-700 dark:text-sky-300 underline">Müşteri kartı</Link>}
                 <button type="button" onClick={() => { if (leave()) onOpenCard(item); }} className="text-sky-700 dark:text-sky-300 underline">Takip kartını aç</button>
               </div>
+              {item.property_id
+                ? <Link to={`/properties/${item.property_id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-300 underline"><Home size={15} /> Portföyde · ilanı aç</Link>
+                : onConvert && <button type="button" onClick={() => { if (leave()) onConvert(item); }} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 px-3 py-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950"><Home size={15} /> Portföye dönüştür</button>}
               {item.next_action_at && <p className="text-sm text-sky-800 dark:text-sky-200">Sıradaki takip: {formatProspectDate(item.next_action_at)} — {item.next_action}</p>}
               {item.source_note.trim() && <p className="text-sm text-slate-600 dark:text-slate-300"><b>Liste bilgisi:</b> {item.source_note.trim()}</p>}
               {item.data_warning && <p className="text-xs text-amber-700 dark:text-amber-300">{item.data_warning}</p>}

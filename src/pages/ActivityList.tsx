@@ -5,9 +5,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Search, MapPin, PhoneIncoming, PhoneOutgoing, Briefcase, CheckCircle, XCircle, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useData } from '../context/DataContext';
-import type { Activity } from '../types';
-import { listActivityPage } from '../services/activityService';
-import { CALL_OUTCOME_LABELS, istanbulDate } from '../utils/prospecting';
+import { listActivityPage, type ListedActivity } from '../services/activityService';
+import { CALL_OUTCOME_LABELS, istanbulDate, unitLabel } from '../utils/prospecting';
 
 // Helper functions moved outside to prevent ReferenceError/TDZ issues
 const getActivityIcon = (type: string) => {
@@ -34,7 +33,7 @@ const ActivityList: React.FC = () => {
     const [params,setParams] = useSearchParams();
     const record = params.get('record') || '';
     const { deleteActivity, session } = useData();
-    const [activities, setActivities] = useState<Activity[]>([]);
+    const [activities, setActivities] = useState<ListedActivity[]>([]);
     const [count, setCount] = useState(0);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
@@ -150,6 +149,7 @@ const ActivityList: React.FC = () => {
                                     <span className="text-gray-500 dark:text-slate-400">Müşteri:</span>
                                     {activity.customerId ? <Link to={`/customers/${activity.customerId}`} className="font-medium text-[#1193d4] hover:underline">{activity.customerName}</Link> : <span className="font-medium text-slate-800 dark:text-white">{activity.customerName}</span>}
                                 </div>
+                                {activity.unit_case && <div className="flex items-center gap-1.5"><span className="text-gray-500 dark:text-slate-400">Daire:</span><Link to={`/prospecting?view=ledger&case=${activity.unit_case.id}`} className="font-medium text-violet-700 dark:text-violet-300 hover:underline">{unitLabel(activity.unit_case)}</Link></div>}
                                 {activity.propertyTitle && (
                                     <div className="flex items-center gap-1.5">
                                         <span className="text-gray-500 dark:text-slate-400">Emlak:</span>
