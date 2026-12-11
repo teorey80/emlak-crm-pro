@@ -1,4 +1,3 @@
-import EntityTags from '../components/EntityTags';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Filter, ArrowUpDown, X, ChevronUp, ChevronDown, RefreshCw, AlertTriangle, Globe } from 'lucide-react';
@@ -9,6 +8,17 @@ import { Property } from '../types';
 // Sortable column type
 type SortColumn = 'title' | 'type' | 'price' | 'status' | 'owner' | null;
 type SortDirection = 'asc' | 'desc';
+
+// Listede gösterilen kısa konum: "Nef Çamlıtepe · G4 Blok D.10".
+// Blok/daire bilgisi adres alanında tutuluyor; adres site adıyla başlıyorsa tekrar yazılmaz.
+const getUnitLabel = (property: Property): string => {
+    const site = (property.site || property.siteName || '').trim();
+    let address = (property.address || '').trim();
+    if (site && address.toLocaleLowerCase('tr-TR').startsWith(site.toLocaleLowerCase('tr-TR'))) {
+        address = address.slice(site.length).replace(/^[\s,.-]+/, '').trim();
+    }
+    return [site, address].filter(Boolean).join(' · ');
+};
 
 const PropertyList: React.FC = () => {
     const { properties, updateProperty, deleteProperty, session, userProfile, teamMembers, hasMoreProperties, loadMoreProperties, loadingMore, propertiesLoadError, refetchData, loading } = useData();
@@ -119,7 +129,9 @@ const PropertyList: React.FC = () => {
                 const searchLower = searchTerm.toLowerCase();
                 const matchesSearch =
                     (property.title?.toLowerCase() || '').includes(searchLower) ||
-                    (property.location?.toLowerCase() || '').includes(searchLower);
+                    (property.location?.toLowerCase() || '').includes(searchLower) ||
+                    (property.site?.toLowerCase() || '').includes(searchLower) ||
+                    (property.address?.toLowerCase() || '').includes(searchLower);
 
                 // Status Filter
                 const matchesStatus = statusFilter === 'Tümü' || property.status === statusFilter;
@@ -410,12 +422,32 @@ const PropertyList: React.FC = () => {
                                                 </Link>
                                             </td>
                                             <td className="p-4">
-                                                <Link to={`/properties/${property.id}`} className="font-semibold text-slate-800 dark:text-slate-200 hover:text-[#1193d4] block mb-1">
-                                                    {property.title}
-                                                </Link><EntityTags type="property" id={property.id}/>
-                                                <span className="text-xs text-gray-500 dark:text-slate-400 flex items-center gap-1">
-                                                    {property.location}
-                                                </span>
+                                                {(() => {
+                                                    // Listede kısa özet: site + blok/daire, oda, kiralık/satılık, fiyat.
+                                                    // Gösterim/olumlu gibi etiketler listede gösterilmez; ilan detayında durur.
+                                                    const unitLabel = getUnitLabel(property);
+                                                    return (
+                                                        <>
+                                                            <Link to={`/properties/${property.id}`} className="font-semibold text-slate-800 dark:text-slate-200 hover:text-[#1193d4] block">
+                                                                {unitLabel || property.title}
+                                                            </Link>
+                                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-slate-600 dark:text-slate-300">
+                                                                {property.rooms && <span className="font-semibold">{property.rooms}</span>}
+                                                                {property.status && (
+                                                                    <span className={`md:hidden font-medium ${property.status === 'Kiralık' ? 'text-indigo-600 dark:text-indigo-300' : 'text-sky-700 dark:text-sky-300'}`}>
+                                                                        {property.status}
+                                                                    </span>
+                                                                )}
+                                                                {property.price != null && (
+                                                                    <span className="md:hidden font-medium">{property.price.toLocaleString('tr-TR')} {property.currency}</span>
+                                                                )}
+                                                            </div>
+                                                            <span className="text-xs text-gray-400 dark:text-slate-500 block mt-0.5 line-clamp-1" title={property.title}>
+                                                                {unitLabel ? property.title : property.location}
+                                                            </span>
+                                                        </>
+                                                    );
+                                                })()}
                                             </td>
                                             <td className="p-4 text-gray-600 dark:text-slate-400">{property.type}</td>
                                             <td className="p-4 font-medium text-slate-700 dark:text-slate-300">
